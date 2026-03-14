@@ -88,5 +88,9 @@
     "url": "https://github.com/permitio/permit-strapi/issues"
   },
   "homepage": "https://github.com/permitio/permit-strapi#readme",
-  "author": "Taofiqq <taofiqaiyelabegan45@gmail.com>"
+  "author": {
+    "name": "Permit.io",
+    "email": "dev@permit.io",
+    "url": "https://permit.io"
+  }
 }
