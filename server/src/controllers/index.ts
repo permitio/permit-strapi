@@ -2,8 +2,10 @@ import controller from "./controller";
 import config from "./config";
 import rebac from "./rebac";
 
-export default {
+const controllers = {
   controller,
   config,
   rebac,
 };
+
+export default controllers;

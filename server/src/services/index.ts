@@ -4,10 +4,12 @@ import roles from "./roles";
 import users from "./users";
 import instances from "./instances";
 
-export default {
+const services = {
   service,
   config,
   roles,
   users,
   instances,
 };
+
+export default services;
