@@ -1,19 +1,21 @@
-import type { Core } from '@strapi/strapi';
+import { isPublicAttribute } from '#server/utils/attributes';
+import type { Strapi } from '#server/strapi';
 import { Permit } from 'permitio';
-import { debugLog } from '../utils/logger';
+import { debugLog } from '#server/utils/logger';
 
+type AttributeType = 'string' | 'number' | 'bool' | 'json';
 const STORE_KEY = 'config';
 
 const RESOURCE_ACTIONS = {
-  find:    { name: 'Find' },
+  find: { name: 'Find' },
   findOne: { name: 'Find One' },
-  create:  { name: 'Create' },
-  update:  { name: 'Update' },
-  delete:  { name: 'Delete' },
+  create: { name: 'Create' },
+  update: { name: 'Update' },
+  delete: { name: 'Delete' },
 };
 
 /** Maps Strapi field types to their Permit.io equivalents. */
-const STRAPI_TO_PERMIT_TYPE: Record<string, string> = {
+const STRAPI_TO_PERMIT_TYPE: Record<string, AttributeType> = {
   string: 'string',
   text: 'string',
   richtext: 'string',
@@ -33,10 +35,9 @@ const STRAPI_TO_PERMIT_TYPE: Record<string, string> = {
 };
 
 /** "api::article.article" → "article" */
-const extractResourceKey = (uid: string): string =>
-  uid.split('::')[1]?.split('.')[0] ?? uid;
+const extractResourceKey = (uid: string): string => uid.split('::')[1]?.split('.')[0] ?? uid;
 
-const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
+const configService = ({ strapi }: { strapi: Strapi }) => ({
   async getStore() {
     return strapi.store({ type: 'plugin', name: 'permit-strapi' });
   },
@@ -56,14 +57,16 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
 
   async getExcludedResources(): Promise<string[]> {
     const store = await this.getStore();
-    const excluded = await store.get({ key: 'excludedResources' }) as string[] | null;
+    const excluded = (await store.get({ key: 'excludedResources' })) as string[] | null;
     return excluded || [];
   },
 
   async getUserAttributeMappings(): Promise<string[]> {
     const store = await this.getStore();
-    const mappings = await store.get({ key: 'userAttributeMappings' }) as string[] | null;
-    return mappings || [];
+    const mappings = (await store.get({ key: 'userAttributeMappings' })) as string[] | null;
+    return (mappings ?? []).filter((field) =>
+      isPublicAttribute(strapi, 'plugin::users-permissions.user', field),
+    );
   },
 
   async saveUserAttributeMappings(mappings: string[]) {
@@ -74,20 +77,34 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
 
   async getResourceAttributeMappings(): Promise<Record<string, string[]>> {
     const store = await this.getStore();
-    const mappings = await store.get({ key: 'resourceAttributeMappings' }) as Record<string, string[]> | null;
-    return mappings || {};
+    const mappings = (await store.get({ key: 'resourceAttributeMappings' })) as Record<
+      string,
+      string[]
+    > | null;
+    return Object.fromEntries(
+      Object.entries(mappings ?? {}).map(([uid, fields]) => [
+        uid,
+        fields.filter((field) => isPublicAttribute(strapi, uid, field)),
+      ]),
+    );
   },
 
   async saveResourceAttributeMappings(mappings: Record<string, string[]>) {
     const store = await this.getStore();
     await store.set({ key: 'resourceAttributeMappings', value: mappings });
-    debugLog(strapi, `[permit-strapi] Saved resource attribute mappings: ${JSON.stringify(mappings)}`);
+    debugLog(
+      strapi,
+      `[permit-strapi] Saved resource attribute mappings: ${JSON.stringify(mappings)}`,
+    );
   },
 
-  /** ReBAC config keyed by CT UID: `{ "api::post.post": { enabled: true, creatorRole: "owner" } }` */
+  /** ReBAC settings keyed by content type UID. */
   async getRebacConfig(): Promise<Record<string, { enabled: boolean; creatorRole: string }>> {
     const store = await this.getStore();
-    const config = await store.get({ key: 'rebacConfig' }) as Record<string, { enabled: boolean; creatorRole: string }> | null;
+    const config = (await store.get({ key: 'rebacConfig' })) as Record<
+      string,
+      { enabled: boolean; creatorRole: string }
+    > | null;
     return config || {};
   },
 
@@ -98,11 +115,14 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
   },
 
   /** Converts mapped Strapi CT fields into the Permit.io attribute schema format. */
-  buildAttributeSchema(ctUid: string, mappedFields: string[]): Record<string, { type: string; description: string }> {
-    const ct = strapi.contentTypes[ctUid] as any;
+  buildAttributeSchema(
+    ctUid: string,
+    mappedFields: string[],
+  ): Record<string, { type: AttributeType; description: string }> {
+    const ct = strapi.contentTypes[ctUid];
     if (!ct || !ct.attributes || mappedFields.length === 0) return {};
 
-    const schema: Record<string, { type: string; description: string }> = {};
+    const schema: Record<string, { type: AttributeType; description: string }> = {};
     for (const field of mappedFields) {
       const attr = ct.attributes[field];
       if (!attr) continue;
@@ -119,16 +139,16 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
 
   /** Upserts all non-excluded CTs as Permit.io resources. Safe to call on every bootstrap. */
   async syncResourcesToPermit(excludedResources: string[]) {
-    const permit = (strapi as any).permit;
+    const { permit } = strapi;
     if (!permit) return;
 
     const resourceAttrMappings = await this.getResourceAttributeMappings();
 
     const contentTypes = Object.values(strapi.contentTypes)
-      .filter((ct: any) => ct.kind === 'collectionType' && ct.uid.startsWith('api::'))
-      .map((ct: any) => ({
-        uid: ct.uid as string,
-        displayName: (ct.info?.displayName || ct.uid) as string,
+      .filter((ct) => ct.kind === 'collectionType' && ct.uid.startsWith('api::'))
+      .map((ct) => ({
+        uid: ct.uid,
+        displayName: ct.info?.displayName || ct.uid,
         key: extractResourceKey(ct.uid),
       }));
 
@@ -155,8 +175,10 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
             attributes,
           });
           debugLog(strapi, `[permit-strapi] Created resource: ${ct.key}`);
-        } catch (createError) {
-          strapi.log.error(`[permit-strapi] Failed to sync resource ${ct.key}: ${createError.message}`);
+        } catch {
+          strapi.log.error(
+            `[permit-strapi] Failed to sync resource ${ct.key}. Check Permit access.`,
+          );
         }
       }
     }
@@ -167,7 +189,7 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
     const store = await this.getStore();
     await store.set({ key: 'excludedResources', value: excludedResources });
 
-    const permit = (strapi as any).permit;
+    const { permit } = strapi;
     if (!permit) return;
 
     const resourceAttrMappings = await this.getResourceAttributeMappings();
@@ -179,15 +201,15 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
       try {
         await permit.api.resources.delete(key);
         debugLog(strapi, `[permit-strapi] Deleted resource: ${key}`);
-      } catch (error) {
-        strapi.log.warn(`[permit-strapi] Could not delete resource ${key}: ${error.message}`);
+      } catch {
+        strapi.log.warn(`[permit-strapi] Could not delete resource ${key}. Check Permit access.`);
       }
     }
 
     // Newly protected — create in Permit.io
     const newlyProtected = oldExcluded.filter((uid) => !excludedResources.includes(uid));
     for (const uid of newlyProtected) {
-      const ct = strapi.contentTypes[uid] as any;
+      const ct = strapi.contentTypes[uid];
       if (!ct) continue;
       const key = extractResourceKey(uid);
       const displayName = ct.info?.displayName || key;
@@ -211,8 +233,10 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
             attributes,
           });
           debugLog(strapi, `[permit-strapi] Created resource: ${key}`);
-        } catch (createError) {
-          strapi.log.error(`[permit-strapi] Failed to create resource ${key}: ${createError.message}`);
+        } catch {
+          strapi.log.error(
+            `[permit-strapi] Failed to create resource ${key}. Check Permit access.`,
+          );
         }
       }
     }
@@ -223,18 +247,18 @@ const configService = ({ strapi }: { strapi: Core.Strapi }) => ({
    * the shared Permit instance, and syncs all non-excluded resources.
    */
   async validateAndSave({ apiKey, pdpUrl }: { apiKey: string; pdpUrl: string }) {
-    const permit = new Permit({ token: apiKey, pdp: pdpUrl });
+    const permit = new Permit({ token: apiKey, pdp: pdpUrl, throwOnError: true });
 
     try {
-      await permit.api.projects.list();
-    } catch (error) {
-      strapi.log.error(`[permit-strapi] API key validation failed: ${error.message}`);
+      await permit.api.apiKeys.getScope();
+    } catch {
+      strapi.log.error(`[permit-strapi] API key validation failed. Check Permit access.`);
       throw new Error('Invalid API key. Please check your Permit.io credentials.');
     }
 
     await this.saveConfig({ apiKey, pdpUrl });
 
-    (strapi as any).permit = new Permit({ token: apiKey, pdp: pdpUrl });
+    strapi.permit = permit;
 
     const excludedResources = await this.getExcludedResources();
     await this.syncResourcesToPermit(excludedResources);

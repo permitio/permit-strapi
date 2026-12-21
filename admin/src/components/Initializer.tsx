@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef } from 'react';
 
-import { PLUGIN_ID } from "../pluginId";
+import { PLUGIN_ID } from '#admin/pluginId';
 
-type InitializerProps = {
+interface InitializerProps {
   setPlugin: (id: string) => void;
-};
+}
 
 const Initializer = ({ setPlugin }: InitializerProps) => {
   const ref = useRef(setPlugin);

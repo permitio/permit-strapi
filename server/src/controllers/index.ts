@@ -1,6 +1,6 @@
-import controller from "./controller";
-import config from "./config";
-import rebac from "./rebac";
+import controller from '#server/controllers/controller';
+import config from '#server/controllers/config';
+import rebac from '#server/controllers/rebac';
 
 const controllers = {
   controller,

@@ -1,0 +1,91 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "unicorn"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "pedantic": "warn",
+    "style": "warn"
+  },
+  "env": {
+    "builtin": true,
+    "node": true,
+    "vitest": true
+  },
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    // React components follow Strapi's PascalCase convention and entry points
+    // export plugin descriptors and factories directly.
+    "unicorn/filename-case": [
+      "warn",
+      { "cases": { "kebabCase": true, "pascalCase": true, "camelCase": true } }
+    ],
+    "import/no-anonymous-default-export": [
+      "warn",
+      { "allowObject": true, "allowArrowFunction": true }
+    ],
+    "curly": ["warn", "multi-line"],
+    // `== null` is the one check for both null and undefined.
+    "eqeqeq": ["warn", "always", { "null": "ignore" }],
+    "func-style": ["warn", "declaration", { "allowArrowFunctions": true }],
+    "id-length": ["warn", { "exceptions": ["_", "a", "b"], "exceptionPatterns": ["^[A-Z]$"] }],
+    // `import { type A }` alone still loads the module at run time; `import type` does not.
+    "import/consistent-type-specifier-style": ["warn", "prefer-top-level-if-only-type-imports"],
+    "max-params": ["warn", 5],
+    "one-var": ["warn", "never"],
+    "sort-imports": ["warn", { "ignoreCase": true, "ignoreDeclarationSort": true }],
+    // Permit SDK conventions for module exports, declaration order, JSON null and
+    // Promise-returning service methods. Node builtins are used by package validation.
+    "capitalized-comments": "off",
+    "import/exports-last": "off",
+    "import/group-exports": "off",
+    "import/no-named-export": "off",
+    "import/no-nodejs-modules": "off",
+    "import/prefer-default-export": "off",
+    "init-declarations": "off",
+    "require-await": "off",
+    "typescript/consistent-indexed-object-style": "off",
+    "typescript/method-signature-style": "off",
+    "unicorn/no-null": "off",
+    // An explicit undefined argument is deliberate: the parameter is required, or the test is
+    // about passing undefined. A redundant `return undefined` is still reported.
+    "unicorn/no-useless-undefined": ["warn", { "checkArguments": false }],
+    // The settings form groups related controls in JSX. Keep fields in display
+    // order, local conditionals and UI constants next to their controls.
+    "import/max-dependencies": "off",
+    "max-lines": "off",
+    "max-lines-per-function": "off",
+    "max-statements": "off",
+    "no-continue": "off",
+    "no-magic-numbers": "off",
+    "no-ternary": "off",
+    "sort-keys": "off",
+    "unicorn/catch-error-name": ["warn", { "ignore": ["^(?:cause|caught|failure)$"] }],
+    "unicorn/no-await-expression-member": "off",
+    "unicorn/no-nested-ternary": "off"
+  },
+  "overrides": [
+    {
+      "files": ["admin/**/*.ts*", "server/**/*.ts", "scripts/**/*.mjs"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [".", "..", "./**", "../**"],
+                "message": "Use #admin/ or #server/ absolute authored imports."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

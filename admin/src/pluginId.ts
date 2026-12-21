@@ -1,1 +1,1 @@
-export const PLUGIN_ID = "permit-strapi";
+export const PLUGIN_ID = 'permit-strapi';

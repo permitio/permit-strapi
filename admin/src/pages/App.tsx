@@ -1,17 +1,15 @@
-import { useState, useEffect } from 'react';
-import { Page } from '@strapi/strapi/admin';
-import { useFetchClient } from '@strapi/strapi/admin';
-import { Routes, Route } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Page, useFetchClient } from '@strapi/strapi/admin';
 
-import { HomePage } from './HomePage';
-import { GettingStarted } from './GettingStarted';
+import { HomePage } from '#admin/pages/HomePage';
+import { GettingStarted } from '#admin/pages/GettingStarted';
 
 const App = () => {
   const [isConfigured, setIsConfigured] = useState<boolean | null>(null);
   const { get } = useFetchClient();
 
   useEffect(() => {
-    get('/permit-strapi/config')
+    get<{ configured: boolean }>('/permit-strapi/config')
       .then(({ data }) => setIsConfigured(data.configured))
       .catch(() => setIsConfigured(false));
   }, []);
@@ -24,12 +22,7 @@ const App = () => {
     return <GettingStarted onConnect={() => setIsConfigured(true)} />;
   }
 
-  return (
-    <Routes>
-      <Route index element={<HomePage onDisconnect={() => setIsConfigured(false)} />} />
-      <Route path="*" element={<Page.Error />} />
-    </Routes>
-  );
+  return <HomePage onDisconnect={() => setIsConfigured(false)} />;
 };
 
 export { App };

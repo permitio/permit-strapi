@@ -1,0 +1,18 @@
+diff --git a/dist/components/DatePicker/DatePicker.d.ts b/dist/components/DatePicker/DatePicker.d.ts
+--- a/dist/components/DatePicker/DatePicker.d.ts
++++ b/dist/components/DatePicker/DatePicker.d.ts
+@@ -29,1 +29,1 @@
+-interface DatePickerProps extends Pick<Partial<DatePickerContextValue>, 'disabled' | 'locale'>, Pick<CalendarProps, 'monthSelectLabel' | 'yearSelectLabel'>, Omit<TextInputProps, 'onChange' | 'value' | 'ref' | 'size'> {
++interface DatePickerProps extends Pick<Partial<DatePickerContextValue>, 'disabled' | 'locale'>, Pick<CalendarProps, 'monthSelectLabel' | 'yearSelectLabel'>, Omit<TextInputProps, 'disabled' | 'onChange' | 'value' | 'ref' | 'size'> {
+diff --git a/dist/components/Field/Field.d.ts b/dist/components/Field/Field.d.ts
+--- a/dist/components/Field/Field.d.ts
++++ b/dist/components/Field/Field.d.ts
+@@ -23,1 +23,1 @@
+-interface RootProps extends FlexProps, Omit<Partial<FieldContextValue>, 'labelNode' | 'setLabelNode'> {
++interface RootProps extends Omit<FlexProps, 'id'>, Omit<Partial<FieldContextValue>, 'labelNode' | 'setLabelNode'> {
+diff --git a/dist/components/SimpleMenu/Menu.d.ts b/dist/components/SimpleMenu/Menu.d.ts
+--- a/dist/components/SimpleMenu/Menu.d.ts
++++ b/dist/components/SimpleMenu/Menu.d.ts
+@@ -48,1 +48,1 @@
+-interface ItemButtonProps extends ItemSharedProps, Omit<BoxProps<'button'>, 'onSelect'> {
++interface ItemButtonProps extends ItemSharedProps, Omit<BoxProps<'button'>, 'disabled' | 'onSelect'> {

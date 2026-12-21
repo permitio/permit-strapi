@@ -1,10 +1,24 @@
-import { getTranslation } from "./utils/getTranslation";
-import { PLUGIN_ID } from "./pluginId";
-import { Initializer } from "./components/Initializer";
-import { PluginIcon } from "./components/PluginIcon";
+import { PLUGIN_ID } from '#admin/pluginId';
+import { Initializer } from '#admin/components/Initializer';
+import { PluginIcon } from '#admin/components/PluginIcon';
+
+interface AdminApp {
+  addMenuLink(options: {
+    to: string;
+    icon: typeof PluginIcon;
+    intlLabel: { id: string; defaultMessage: string };
+    Component(): Promise<React.ComponentType>;
+  }): void;
+  registerPlugin(options: {
+    id: string;
+    initializer: typeof Initializer;
+    isReady: boolean;
+    name: string;
+  }): void;
+}
 
 export default {
-  register(app: any) {
+  register(app: AdminApp) {
     app.addMenuLink({
       to: `plugins/${PLUGIN_ID}`,
       icon: PluginIcon,
@@ -13,7 +27,7 @@ export default {
         defaultMessage: PLUGIN_ID,
       },
       Component: async () => {
-        const { App } = await import("./pages/App");
+        const { App } = await import('#admin/pages/App');
 
         return App;
       },
@@ -28,18 +42,6 @@ export default {
   },
 
   async registerTrads({ locales }: { locales: string[] }) {
-    return Promise.all(
-      locales.map(async (locale) => {
-        try {
-          const { default: data } = await import(
-            `./translations/${locale}.json`
-          );
-
-          return { data, locale };
-        } catch {
-          return { data: {}, locale };
-        }
-      })
-    );
+    return locales.map((locale) => ({ data: {}, locale }));
   },
 };

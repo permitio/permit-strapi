@@ -1,24 +1,35 @@
-import type { Core } from '@strapi/strapi';
-import { debugLog } from '../utils/logger';
+import type { ControllerContext, Strapi } from '#server/strapi';
+import { debugLog } from '#server/utils/logger';
 
 /** "api::article.article" → "article" */
-const extractResourceKey = (uid: string): string =>
-  uid.split('::')[1]?.split('.')[0] ?? uid;
+const extractResourceKey = (uid: string): string => uid.split('::')[1]?.split('.')[0] ?? uid;
 
-const rebacController = ({ strapi }: { strapi: Core.Strapi }) => ({
+function isRebacConfig(
+  value: unknown,
+): value is Record<string, { enabled: boolean; creatorRole: string }> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(
+      ([uid, settings]) =>
+        uid.startsWith('api::') &&
+        typeof settings?.enabled === 'boolean' &&
+        typeof settings.creatorRole === 'string',
+    )
+  );
+}
 
-  async getRebacConfig(ctx) {
-    const config = await strapi
-      .plugin('permit-strapi')
-      .service('config')
-      .getRebacConfig();
+const rebacController = ({ strapi }: { strapi: Strapi }) => ({
+  async getRebacConfig(ctx: ControllerContext) {
+    const config = await strapi.plugin('permit-strapi').service('config').getRebacConfig();
     ctx.body = { config };
   },
 
-  async saveRebacConfig(ctx) {
+  async saveRebacConfig(ctx: ControllerContext) {
     const { config } = ctx.request.body;
 
-    if (!config || typeof config !== 'object') {
+    if (!isRebacConfig(config)) {
       return ctx.badRequest('config must be an object');
     }
 
@@ -26,7 +37,7 @@ const rebacController = ({ strapi }: { strapi: Core.Strapi }) => ({
     ctx.body = { success: true };
   },
 
-  async syncInstances(ctx) {
+  async syncInstances(ctx: ControllerContext) {
     const uid = decodeURIComponent(ctx.params.uid);
     const ct = strapi.contentTypes[uid];
 
@@ -40,15 +51,18 @@ const rebacController = ({ strapi }: { strapi: Core.Strapi }) => ({
         .service('instances')
         .syncAllInstances(uid);
       ctx.body = result;
-    } catch (error) {
-      return ctx.badRequest(error.message);
+    } catch {
+      return ctx.badRequest('Unable to sync instances. Check your Permit configuration.');
     }
   },
 
-  async getInstanceRoles(ctx) {
+  async getInstanceRoles(ctx: ControllerContext) {
     const uid = decodeURIComponent(ctx.params.uid);
     const store = await strapi.plugin('permit-strapi').service('config').getStore();
-    const allRoles = await store.get({ key: 'rebacInstanceRoles' }) as Record<string, Array<{ key: string; name: string }>> | null;
+    const allRoles = (await store.get({ key: 'rebacInstanceRoles' })) as Record<
+      string,
+      { key: string; name: string }[]
+    > | null;
     ctx.body = { roles: allRoles?.[uid] || [] };
   },
 
@@ -58,11 +72,14 @@ const rebacController = ({ strapi }: { strapi: Core.Strapi }) => ({
    *
    * Body: `{ roles: [{ key: "owner", name: "Owner" }, ...] }`
    */
-  async saveInstanceRoles(ctx) {
+  async saveInstanceRoles(ctx: ControllerContext) {
     const uid = decodeURIComponent(ctx.params.uid);
     const { roles } = ctx.request.body;
 
-    if (!Array.isArray(roles)) {
+    if (
+      !Array.isArray(roles) ||
+      !roles.every((role) => typeof role?.key === 'string' && typeof role.name === 'string')
+    ) {
       return ctx.badRequest('roles must be an array of { key, name }');
     }
 
@@ -72,11 +89,12 @@ const rebacController = ({ strapi }: { strapi: Core.Strapi }) => ({
     }
 
     const store = await strapi.plugin('permit-strapi').service('config').getStore();
-    const allRoles = (await store.get({ key: 'rebacInstanceRoles' }) as Record<string, any> | null) || {};
+    const allRoles =
+      ((await store.get({ key: 'rebacInstanceRoles' })) as Record<string, unknown> | null) || {};
     allRoles[uid] = roles;
     await store.set({ key: 'rebacInstanceRoles', value: allRoles });
 
-    const permit = (strapi as any).permit;
+    const { permit } = strapi;
     if (permit) {
       const resourceKey = extractResourceKey(uid);
       for (const role of roles) {
@@ -89,9 +107,14 @@ const rebacController = ({ strapi }: { strapi: Core.Strapi }) => ({
         } catch {
           try {
             await permit.api.resourceRoles.update(resourceKey, role.key, { name: role.name });
-            debugLog(strapi, `[permit-strapi] Updated resource role "${role.key}" on ${resourceKey}`);
-          } catch (updateError) {
-            strapi.log.warn(`[permit-strapi] Could not sync role "${role.key}" on ${resourceKey}: ${updateError.message}`);
+            debugLog(
+              strapi,
+              `[permit-strapi] Updated resource role "${role.key}" on ${resourceKey}`,
+            );
+          } catch {
+            strapi.log.warn(
+              `[permit-strapi] Role sync failed for "${role.key}" on ${resourceKey}.`,
+            );
           }
         }
       }

@@ -1,0 +1,26 @@
+autoInstallPeers: false
+engineStrict: true
+ignoreScripts: true
+minimumReleaseAge: 10080
+# Permit 3 replaces the vulnerable SDK tree. Use the host's Strapi 5.67 UI versions
+# and the first maintained tw-animate-css release. All are over 24 hours old.
+minimumReleaseAgeExclude:
+  - permitio@3.1.0
+  - '@strapi/design-system@2.6.0'
+  - '@strapi/icons@2.6.0'
+  - '@strapi/ui-primitives@2.6.0'
+  - tw-animate-css@1.5.0
+  # tsdown rejects the deprecated TypeScript 7.0 declaration generator.
+  - typescript@7.1.2
+  - '@typescript/typescript-*@7.1.2'
+pmOnFail: error
+savePrefix: ''
+overrides:
+  # 3.5.4 conflicts with Intl types under exactOptionalPropertyTypes.
+  '@strapi/design-system>@internationalized/date': '3.12.4'
+  '@strapi/design-system>tw-animate-css': '1.5.0'
+# Keep strict library checking enabled. These declarations inherit the same
+# property twice with incompatible optionality. Only the upstream types change.
+patchedDependencies:
+  '@strapi/design-system@2.6.0': patches/design-system.patch
+  '@strapi/ui-primitives@2.6.0': patches/ui-primitives.patch

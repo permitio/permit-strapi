@@ -1,6 +1,5 @@
-/// <reference path="../../custom.d.ts" />
-import logo from '../assets/logo.png';
-import styled from 'styled-components';
+import logo from '#admin/assets/logo.png';
+import { styled } from 'styled-components';
 
 const Icon = styled.img`
   width: 24px;

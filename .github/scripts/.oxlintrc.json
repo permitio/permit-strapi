@@ -1,0 +1,6 @@
+{
+  "plugins": ["typescript", "import", "unicorn"],
+  "env": { "node": true },
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": { "max-params": ["error", 5] }
+}
