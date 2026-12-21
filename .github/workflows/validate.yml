@@ -1,0 +1,114 @@
+name: Validate the plugin
+
+on:
+  workflow_call:
+    outputs:
+      digest:
+        value: ${{ jobs.validate.outputs.digest }}
+      artifact:
+        value: ${{ jobs.validate.outputs.artifact }}
+      sbom:
+        value: ${{ jobs.validate.outputs.sbom }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+      sbom: ${{ steps.sbom.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Require a stable release of a merged commit
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          node .github/scripts/npm-release.mjs validate
+      - name: Inspect workflow security
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          version: '1.33.1'
+          online-audits: true
+          advanced-security: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        env:
+          npm_config_ignore_scripts: 'true'
+        with:
+          run_install: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+      - name: Audit runtime and build dependencies before installation
+        run: bash .github/scripts/audit.sh
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run all prek hooks
+        run: pnpm exec prek run --all-files --show-diff-on-failure
+      - name: Test the workflows and notification scripts
+        run: node --test .github/scripts/*.test.mjs .github/scripts/*.test.ts
+      - name: Require a nonempty test run without skipped cases
+        run: |
+          report="$RUNNER_TEMP/vitest.json"
+          pnpm run test --reporter=default --reporter=json --outputFile.json="$report"
+          jq -e '.numTotalTests > 0 and .numPassedTests == .numTotalTests
+            and .numPendingTests == 0 and .numTodoTests == 0' "$report"
+      - name: Build and check the archive
+        id: pack
+        run: |
+          pnpm build
+          pnpm pack --ignore-scripts --out plugin.tgz
+          pnpm run verify plugin.tgz
+          digest=$(sha256sum plugin.tgz | cut -d' ' -f1)
+          echo "Archive SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.18.0'
+          package-manager-cache: false
+      - name: Check the archive on the oldest supported Node.js
+        run: node scripts/verify.mjs plugin.tgz
+      - name: Scan a fresh resolution of the published runtime dependencies
+        run: bash .github/scripts/audit.sh plugin.tgz
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - name: Check the archive on the latest supported LTS
+        run: node scripts/verify.mjs plugin.tgz
+      - name: Generate a CycloneDX SBOM from the scanned build dependencies
+        id: sbom
+        if: github.event_name == 'release'
+        run: |
+          trivy convert --format cyclonedx --output sbom.cdx.json "$RUNNER_TEMP/trivy.json"
+          jq -e 'any(.components[]; .name == "permitio")' sbom.cdx.json
+          echo "digest=$(sha256sum sbom.cdx.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Retain the tested release archive
+        id: archive
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package-${{ github.run_attempt }}
+          path: |
+            plugin.tgz
+            sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 30

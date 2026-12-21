@@ -1,20 +1,20 @@
 /**
  * Application methods
  */
-import bootstrap from "./bootstrap";
-import destroy from "./destroy";
-import register from "./register";
+import bootstrap from '#server/bootstrap';
+import destroy from '#server/destroy';
+import register from '#server/register';
 
 /**
  * Plugin server methods
  */
-import config from "./config";
-import contentTypes from "./content-types";
-import controllers from "./controllers";
-import middlewares from "./middlewares";
-import policies from "./policies";
-import routes from "./routes";
-import services from "./services";
+import config from '#server/config';
+import contentTypes from '#server/content-types';
+import controllers from '#server/controllers';
+import middlewares from '#server/middlewares';
+import policies from '#server/policies';
+import routes from '#server/routes';
+import services from '#server/services';
 
 const plugin = {
   register,

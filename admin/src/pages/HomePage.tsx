@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Accordion,
   Box,
@@ -14,9 +14,8 @@ import {
 } from '@strapi/design-system';
 import { Check, Cross, ExternalLink, Information, Pencil, Plus, Trash } from '@strapi/icons';
 import { useFetchClient, useNotification } from '@strapi/strapi/admin';
-import styled from 'styled-components';
-/// <reference path="../../custom.d.ts" />
-import logo from '../assets/logo.png';
+import { styled } from 'styled-components';
+import logo from '#admin/assets/logo.png';
 
 const Logo = styled.img`
   width: 40px;
@@ -24,6 +23,8 @@ const Logo = styled.img`
   border-radius: 6px;
 `;
 
+const activeBackground = { success: '#c6f0c2', danger: '#fce4e4' };
+const activeText = { success: '#2f6846', danger: '#b72b1a' };
 const SegButton = styled.button<{ $active: boolean; $variant: 'success' | 'danger' }>`
   padding: 6px 16px;
   font-size: 11px;
@@ -35,16 +36,13 @@ const SegButton = styled.button<{ $active: boolean; $variant: 'success' | 'dange
   transition:
     background 0.15s,
     color 0.15s;
-  background: ${({ $active, $variant }) =>
-    $active ? ($variant === 'success' ? '#c6f0c2' : '#fce4e4') : 'transparent'};
-  color: ${({ $active, $variant }) =>
-    $active ? ($variant === 'success' ? '#2f6846' : '#b72b1a') : '#8e8ea9'};
+  background: ${({ $active, $variant }) => ($active ? activeBackground[$variant] : 'transparent')};
+  color: ${({ $active, $variant }) => ($active ? activeText[$variant] : '#8e8ea9')};
   &:not(:last-child) {
     border-right: 1px solid #dcdce4;
   }
   &:hover {
-    background: ${({ $active, $variant }) =>
-      $active ? ($variant === 'success' ? '#c6f0c2' : '#fce4e4') : '#f6f6f9'};
+    background: ${({ $active, $variant }) => ($active ? activeBackground[$variant] : '#f6f6f9')};
   }
 `;
 
@@ -57,6 +55,17 @@ const TextLink = styled.a`
 `;
 
 const DEFAULT_PDP_URL = 'https://cloudpdp.api.permit.io';
+
+interface SyncResult {
+  synced: number;
+  failed: number;
+  total: number;
+}
+interface InstanceRole {
+  key: string;
+  name: string;
+}
+type RebacConfig = Record<string, { enabled: boolean; creatorRole: string }>;
 
 interface Config {
   configured: boolean;
@@ -85,11 +94,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   const [protectedTypes, setProtectedTypes] = useState<Record<string, boolean>>({});
   const [savingResources, setSavingResources] = useState(false);
   const [syncingUsers, setSyncingUsers] = useState(false);
-  const [syncResult, setSyncResult] = useState<{
-    synced: number;
-    failed: number;
-    total: number;
-  } | null>(null);
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [updateApiKey, setUpdateApiKey] = useState('');
   const [updatePdpUrl, setUpdatePdpUrl] = useState('');
   const [updateLoading, setUpdateLoading] = useState(false);
@@ -97,18 +102,12 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   const [disconnectConfirmed, setDisconnectConfirmed] = useState(false);
 
   // ReBAC state
-  const [rebacConfig, setRebacConfig] = useState<
-    Record<string, { enabled: boolean; creatorRole: string }>
-  >({});
-  const [instanceRoles, setInstanceRoles] = useState<
-    Record<string, Array<{ key: string; name: string }>>
-  >({});
+  const [rebacConfig, setRebacConfig] = useState<RebacConfig>({});
+  const [instanceRoles, setInstanceRoles] = useState<Record<string, InstanceRole[]>>({});
   const [savingRebac, setSavingRebac] = useState(false);
   const [savingInstanceRoles, setSavingInstanceRoles] = useState<Record<string, boolean>>({});
   const [syncingInstances, setSyncingInstances] = useState<Record<string, boolean>>({});
-  const [instanceSyncResults, setInstanceSyncResults] = useState<
-    Record<string, { synced: number; failed: number; total: number }>
-  >({});
+  const [instanceSyncResults, setInstanceSyncResults] = useState<Record<string, SyncResult>>({});
 
   // ABAC state
   const [userFields, setUserFields] = useState<FieldInfo[]>([]);
@@ -130,7 +129,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
 
   const fetchConfig = async () => {
     try {
-      const { data } = await get('/permit-strapi/config');
+      const { data } = await get<Config>('/permit-strapi/config');
       setConfig(data);
       setUpdatePdpUrl(data.pdpUrl);
     } catch {
@@ -141,12 +140,11 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   const fetchContentTypes = async () => {
     try {
       const [{ data: ctData }, { data: exData }] = await Promise.all([
-        get('/permit-strapi/content-types'),
-        get('/permit-strapi/excluded-resources'),
+        get<{ contentTypes: ContentType[] }>('/permit-strapi/content-types'),
+        get<{ excludedResources: string[] }>('/permit-strapi/excluded-resources'),
       ]);
 
       setContentTypes(ctData.contentTypes);
-      console.log('[permit-strapi] content types fetched:', ctData.contentTypes);
 
       const initial: Record<string, boolean> = {};
       ctData.contentTypes.forEach((ct: ContentType) => {
@@ -166,10 +164,12 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   const fetchContentTypeFields = async (uid: string) => {
     try {
       const encodedUid = encodeURIComponent(uid);
-      const { data } = await get(`/permit-strapi/content-type-fields/${encodedUid}`);
+      const { data } = await get<{ fields: FieldInfo[] }>(
+        `/permit-strapi/content-type-fields/${encodedUid}`,
+      );
       setResourceFieldsMap((prev) => ({ ...prev, [uid]: data.fields }));
     } catch {
-      // Silently fail — fields won't be available for this CT
+      toggleNotification({ type: 'danger', message: 'Failed to load content type fields' });
     }
   };
 
@@ -177,16 +177,16 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
     try {
       const [{ data: userFieldsData }, { data: userMappingsData }, { data: resourceMappingsData }] =
         await Promise.all([
-          get('/permit-strapi/user-fields'),
-          get('/permit-strapi/user-attribute-mappings'),
-          get('/permit-strapi/resource-attribute-mappings'),
+          get<{ fields: FieldInfo[] }>('/permit-strapi/user-fields'),
+          get<{ mappings: string[] }>('/permit-strapi/user-attribute-mappings'),
+          get<{ mappings: Record<string, string[]> }>('/permit-strapi/resource-attribute-mappings'),
         ]);
 
       setUserFields(userFieldsData.fields);
       setUserAttrMappings(userMappingsData.mappings);
       setResourceAttrMappings(resourceMappingsData.mappings);
     } catch {
-      // Silently fail — ABAC section won't be populated
+      toggleNotification({ type: 'danger', message: 'Failed to load attribute mappings' });
     }
   };
 
@@ -201,8 +201,8 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
       toggleNotification({ type: 'success', message: 'Configuration updated successfully' });
       fetchConfig();
       setUpdateApiKey('');
-    } catch (error: any) {
-      const message = error?.response?.data?.error?.message || 'Failed to update configuration';
+    } catch {
+      const message = 'Failed to update configuration. Check the API key and PDP URL.';
       toggleNotification({ type: 'danger', message });
     } finally {
       setUpdateLoading(false);
@@ -227,7 +227,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
     setSyncingUsers(true);
     setSyncResult(null);
     try {
-      const { data } = await post('/permit-strapi/sync-users', {});
+      const { data } = await post<SyncResult>('/permit-strapi/sync-users', {});
       setSyncResult(data);
       toggleNotification({
         type: 'success',
@@ -263,7 +263,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   // ABAC handlers
   const toggleUserAttribute = (fieldName: string) => {
     setUserAttrMappings((prev) =>
-      prev.includes(fieldName) ? prev.filter((f) => f !== fieldName) : [...prev, fieldName]
+      prev.includes(fieldName) ? prev.filter((field) => field !== fieldName) : [...prev, fieldName],
     );
   };
 
@@ -286,7 +286,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
     setResourceAttrMappings((prev) => {
       const current = prev[uid] || [];
       const updated = current.includes(fieldName)
-        ? current.filter((f) => f !== fieldName)
+        ? current.filter((field) => field !== fieldName)
         : [...current, fieldName];
       return { ...prev, [uid]: updated };
     });
@@ -310,20 +310,22 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   // ReBAC handlers
   const fetchRebacConfig = async () => {
     try {
-      const { data } = await get('/permit-strapi/rebac-config');
+      const { data } = await get<{ config: RebacConfig }>('/permit-strapi/rebac-config');
       setRebacConfig(data.config || {});
     } catch {
-      // Silently fail
+      toggleNotification({ type: 'danger', message: 'Failed to load ReBAC configuration' });
     }
   };
 
   const fetchInstanceRoles = async (uid: string) => {
     try {
       const encodedUid = encodeURIComponent(uid);
-      const { data } = await get(`/permit-strapi/instance-roles/${encodedUid}`);
+      const { data } = await get<{ roles: InstanceRole[] }>(
+        `/permit-strapi/instance-roles/${encodedUid}`,
+      );
       setInstanceRoles((prev) => ({ ...prev, [uid]: data.roles || [] }));
     } catch {
-      // Silently fail
+      toggleNotification({ type: 'danger', message: 'Failed to load instance roles' });
     }
   };
 
@@ -367,6 +369,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
   const updateInstanceRole = (uid: string, index: number, field: 'key' | 'name', value: string) => {
     setInstanceRoles((prev) => {
       const roles = [...(prev[uid] || [])];
+      if (!roles[index]) return prev;
       roles[index] = { ...roles[index], [field]: value };
       return { ...prev, [uid]: roles };
     });
@@ -401,7 +404,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
     setSyncingInstances((prev) => ({ ...prev, [uid]: true }));
     try {
       const encodedUid = encodeURIComponent(uid);
-      const { data } = await post(`/permit-strapi/sync-instances/${encodedUid}`, {});
+      const { data } = await post<SyncResult>(`/permit-strapi/sync-instances/${encodedUid}`, {});
       setInstanceSyncResults((prev) => ({ ...prev, [uid]: data }));
       toggleNotification({
         type: 'success',
@@ -499,18 +502,18 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                         <TextInput
                           placeholder="permit_key_..."
                           value={updateApiKey}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setUpdateApiKey(e.target.value)
+                          onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                            setUpdateApiKey(event.target.value)
                           }
                           type="password"
                         />
                       </Field.Root>
                       <Field.Root name="updatePdpUrl" width="100%">
-                        <Field.Label>PDP UR</Field.Label>
+                        <Field.Label>PDP URL</Field.Label>
                         <TextInput
                           value={updatePdpUrl}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setUpdatePdpUrl(e.target.value)
+                          onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                            setUpdatePdpUrl(event.target.value)
                           }
                         />
                       </Field.Root>
@@ -865,7 +868,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
             {protectedContentTypes.map((ct) => {
               const ctRebac = rebacConfig[ct.uid] || { enabled: false, creatorRole: 'owner' };
               const roles = instanceRoles[ct.uid] || [];
-              const syncResult = instanceSyncResults[ct.uid];
+              const result = instanceSyncResults[ct.uid];
 
               return (
                 <Accordion.Item key={ct.uid} value={ct.uid}>
@@ -928,8 +931,8 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                               <TextInput
                                 placeholder="owner"
                                 value={ctRebac.creatorRole}
-                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                  updateCreatorRole(ct.uid, e.target.value)
+                                onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                                  updateCreatorRole(ct.uid, event.target.value)
                                 }
                               />
                             </Field.Root>
@@ -954,8 +957,13 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                                         <TextInput
                                           placeholder="key (e.g. owner)"
                                           value={role.key}
-                                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                            updateInstanceRole(ct.uid, index, 'key', e.target.value)
+                                          onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                                            updateInstanceRole(
+                                              ct.uid,
+                                              index,
+                                              'key',
+                                              event.target.value,
+                                            )
                                           }
                                           aria-label="Role key"
                                         />
@@ -964,12 +972,12 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                                         <TextInput
                                           placeholder="name (e.g. Owner)"
                                           value={role.name}
-                                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                          onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
                                             updateInstanceRole(
                                               ct.uid,
                                               index,
                                               'name',
-                                              e.target.value
+                                              event.target.value,
                                             )
                                           }
                                           aria-label="Role name"
@@ -1001,7 +1009,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                                   startIcon={<Check />}
                                   size="S"
                                   onClick={() => handleSaveInstanceRoles(ct.uid)}
-                                  loading={savingInstanceRoles[ct.uid]}
+                                  loading={savingInstanceRoles[ct.uid] ?? false}
                                   disabled={roles.length === 0}
                                 >
                                   Save Roles
@@ -1021,10 +1029,10 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                                   Bulk sync all existing {ct.displayName} records to Permit.io as
                                   resource instances
                                 </Typography>
-                                {syncResult && (
+                                {result && (
                                   <Typography variant="pi" textColor="neutral400">
-                                    Last sync: {syncResult.synced} synced, {syncResult.failed}{' '}
-                                    failed (total: {syncResult.total})
+                                    Last sync: {result.synced} synced, {result.failed} failed
+                                    (total: {result.total})
                                   </Typography>
                                 )}
                               </Flex>
@@ -1032,7 +1040,7 @@ const HomePage = ({ onDisconnect }: HomePageProps) => {
                                 variant="secondary"
                                 size="S"
                                 onClick={() => handleSyncInstances(ct.uid)}
-                                loading={syncingInstances[ct.uid]}
+                                loading={syncingInstances[ct.uid] ?? false}
                               >
                                 Sync Instances
                               </Button>

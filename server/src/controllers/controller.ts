@@ -1,12 +1,8 @@
-import type { Core } from "@strapi/strapi";
+import type { ControllerContext, Strapi } from '#server/strapi';
 
-const controller = ({ strapi }: { strapi: Core.Strapi }) => ({
-  index(ctx) {
-    ctx.body = strapi
-      .plugin("permit-strapi")
-      // the name of the service file & the method.
-      .service("service")
-      .getWelcomeMessage();
+const controller = ({ strapi }: { strapi: Strapi }) => ({
+  index(ctx: ControllerContext) {
+    ctx.body = strapi.plugin('permit-strapi').service('service').getWelcomeMessage();
   },
 });
 

@@ -1,17 +1,9 @@
 import { useState } from 'react';
-import {
-  Box,
-  Button,
-  Field,
-  Flex,
-  TextInput,
-  Typography,
-} from '@strapi/design-system';
+import { Box, Button, Field, Flex, TextInput, Typography } from '@strapi/design-system';
 import { Check, ExternalLink, Information } from '@strapi/icons';
 import { useFetchClient, useNotification } from '@strapi/strapi/admin';
-import styled from 'styled-components';
-/// <reference path="../../custom.d.ts" />
-import logo from '../assets/logo.png';
+import { styled } from 'styled-components';
+import logo from '#admin/assets/logo.png';
 
 const Logo = styled.img`
   width: 48px;
@@ -23,7 +15,9 @@ const StepLink = styled.a`
   color: ${({ theme }) => theme.colors.primary600};
   font-size: ${({ theme }) => theme.fontSizes[2]};
   text-decoration: none;
-  &:hover { text-decoration: underline; }
+  &:hover {
+    text-decoration: underline;
+  }
 `;
 
 const StepNumber = styled(Flex)`
@@ -45,8 +39,7 @@ const steps = [
   {
     number: 2,
     title: 'Assign policies in Permit.io',
-    description:
-      'Once connected, your Strapi content types and roles sync automatically. Head to the Permit.io dashboard to assign permissions per role.',
+    description: 'After sync, assign permissions to each role in Permit.io.',
     link: 'https://docs.permit.io',
     linkText: 'Read the docs',
   },
@@ -92,9 +85,8 @@ const GettingStarted = ({ onConnect }: GettingStartedProps) => {
       });
 
       onConnect();
-    } catch (error: any) {
-      const message =
-        error?.response?.data?.error?.message || 'Failed to connect. Please check your API key.';
+    } catch {
+      const message = 'Failed to connect. Please check your API key and PDP URL.';
 
       toggleNotification({
         type: 'danger',
@@ -134,7 +126,11 @@ const GettingStarted = ({ onConnect }: GettingStartedProps) => {
         <Flex direction="column" gap={6} paddingTop={4}>
           {steps.map((step) => (
             <Flex key={step.number} gap={4} alignItems="flex-start">
-              <StepNumber justifyContent="center" alignItems="center" style={{ marginTop: '2px', flexShrink: 0 }}>
+              <StepNumber
+                justifyContent="center"
+                alignItems="center"
+                style={{ marginTop: '2px', flexShrink: 0 }}
+              >
                 <Typography variant="sigma" textColor="primary600">
                   {step.number}
                 </Typography>
@@ -161,12 +157,14 @@ const GettingStarted = ({ onConnect }: GettingStartedProps) => {
 
         {/* API Key Input */}
         <Box paddingTop={8}>
-          <Field.Root name="apiKey" error={errors.apiKey}>
+          <Field.Root name="apiKey" error={errors.apiKey ?? false}>
             <Field.Label>Permit.io API Key</Field.Label>
             <TextInput
               placeholder="permit_key_..."
               value={apiKey}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setApiKey(e.target.value)}
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                setApiKey(event.target.value)
+              }
               type="password"
             />
             <Field.Error />
@@ -175,13 +173,18 @@ const GettingStarted = ({ onConnect }: GettingStartedProps) => {
 
         {/* PDP URL Input */}
         <Box paddingTop={4}>
-          <Field.Root name="pdpUrl" hint="Leave as default to use Permit.io Cloud PDP. Change to your local PDP URL if self-hosting.">
+          <Field.Root
+            name="pdpUrl"
+            hint="Keep the cloud PDP or enter the URL of your self-hosted PDP."
+          >
             <Field.Label>PDP URL</Field.Label>
             <Field.Hint />
             <TextInput
               placeholder={DEFAULT_PDP_URL}
               value={pdpUrl}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPdpUrl(e.target.value)}
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                setPdpUrl(event.target.value)
+              }
             />
           </Field.Root>
           <Box paddingTop={3}>
@@ -191,9 +194,15 @@ const GettingStarted = ({ onConnect }: GettingStartedProps) => {
               padding={3}
               style={{ background: '#f0f4ff', borderRadius: '4px' }}
             >
-              <Information width="14px" height="14px" fill="primary600" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <Information
+                width="14px"
+                height="14px"
+                fill="primary600"
+                style={{ flexShrink: 0, marginTop: '2px' }}
+              />
               <Typography variant="pi" textColor="primary600">
-                The Cloud PDP supports <strong>RBAC only</strong>. If you plan to use ABAC or ReBAC policies, you must deploy a{' '}
+                The Cloud PDP supports <strong>RBAC only</strong>. If you plan to use ABAC or ReBAC
+                policies, you must deploy a{' '}
                 <a
                   href="https://docs.permit.io/how-to/deploy/deploy-to-production"
                   target="_blank"

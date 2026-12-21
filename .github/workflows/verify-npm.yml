@@ -1,0 +1,49 @@
+name: Verify the published Strapi plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Completed Publish the Strapi plugin workflow run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  verify:
+    if: github.repository == 'permitio/permit-strapi' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Require a completed release run in this repository
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run_id }}
+        run: bash .github/scripts/release-run.sh >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.release.outputs.artifact }}
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.release_run_id }}
+          path: candidate
+      - name: Compare the public npm download with the release archive
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: node .github/scripts/npm-release.mjs verify

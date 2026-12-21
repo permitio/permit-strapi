@@ -1,0 +1,12 @@
+diff --git a/dist/components/Combobox/Combobox.d.ts b/dist/components/Combobox/Combobox.d.ts
+--- a/dist/components/Combobox/Combobox.d.ts
++++ b/dist/components/Combobox/Combobox.d.ts
+@@ -90,1 +90,1 @@
+-interface ComboboxPopperPositionProps extends PopperContentProps, ComboboxPopperPrivateProps {
++interface ComboboxPopperPositionProps extends Omit<PopperContentProps, keyof ComboboxPopperPrivateProps>, ComboboxPopperPrivateProps {
+diff --git a/dist/components/Select/Select.d.ts b/dist/components/Select/Select.d.ts
+--- a/dist/components/Select/Select.d.ts
++++ b/dist/components/Select/Select.d.ts
+@@ -117,1 +117,1 @@
+-interface SelectPopperPositionProps extends PopperContentProps, SelectPopperPrivateProps {
++interface SelectPopperPositionProps extends Omit<PopperContentProps, keyof SelectPopperPrivateProps>, SelectPopperPrivateProps {

@@ -1,7 +1,3 @@
-import type { Core } from "@strapi/strapi";
-
-const destroy = ({ strapi }: { strapi: Core.Strapi }) => {
-  // destroy phase
-};
-
-export default destroy;
+export default function destroy() {
+  // This plugin owns no handles that need closing.
+}

@@ -1,11 +1,11 @@
-import type { Core } from '@strapi/strapi';
-import permitAuthMiddleware from './middlewares/permit-auth';
+import type { Entity, Role, Strapi, User } from '#server/strapi';
+import permitAuthMiddleware from '#server/middlewares/permit-auth';
 
-const register = ({ strapi }: { strapi: Core.Strapi }) => {
+const register = ({ strapi }: { strapi: Strapi }) => {
   strapi.server.use(permitAuthMiddleware({ strapi }));
 
   // Real-time sync for UP role changes
-  strapi.db.lifecycles.subscribe({
+  strapi.db.lifecycles.subscribe<Role>({
     models: ['plugin::users-permissions.role'],
 
     async afterCreate({ result }) {
@@ -22,7 +22,7 @@ const register = ({ strapi }: { strapi: Core.Strapi }) => {
   });
 
   // Real-time sync for UP user changes
-  strapi.db.lifecycles.subscribe({
+  strapi.db.lifecycles.subscribe<User>({
     models: ['plugin::users-permissions.user'],
 
     async afterCreate({ result }) {
@@ -38,13 +38,13 @@ const register = ({ strapi }: { strapi: Core.Strapi }) => {
     },
   });
 
-  // Resource instance sync for ReBAC — subscribes to all models, filters to api:: CTs in the callback
-  strapi.db.lifecycles.subscribe({
-    async afterCreate(event: any) {
+  // Strapi registers the same lifecycle hook for all models. Filter to API content below.
+  strapi.db.lifecycles.subscribe<Entity>({
+    async afterCreate(event) {
       const { model, result } = event;
       if (!model?.uid?.startsWith('api::') || !result?.documentId) return;
 
-      const permit = (strapi as any).permit;
+      const { permit } = strapi;
       if (!permit) return;
 
       const configService = strapi.plugin('permit-strapi').service('config');
@@ -60,11 +60,11 @@ const register = ({ strapi }: { strapi: Core.Strapi }) => {
         .createResourceInstance(model.uid, result.documentId);
     },
 
-    async afterDelete(event: any) {
+    async afterDelete(event) {
       const { model, result } = event;
       if (!model?.uid?.startsWith('api::') || !result?.documentId) return;
 
-      const permit = (strapi as any).permit;
+      const { permit } = strapi;
       if (!permit) return;
 
       const configService = strapi.plugin('permit-strapi').service('config');
