@@ -1,84 +1,62 @@
-import type { Entity, Role, Strapi, User } from '#server/strapi';
-import permitAuthMiddleware from '#server/middlewares/permit-auth';
+import type { BeforeWriteEvent, DocumentContext, Strapi } from '#server/strapi';
+import { installGate } from '#server/gate/install';
+import { afterCommit } from '#server/utils/after-commit';
+
+const ROLE_UID = 'plugin::users-permissions.role';
+const USER_UID = 'plugin::users-permissions.user';
+
+/** The Document Service methods that can add or remove a document. The others keep its ID. */
+const DOCUMENT_ACTIONS = new Set(['create', 'clone', 'delete']);
+
+/** Returns the ID of the document that was written, or null when nothing was. */
+function writtenDocument({ uid, contentType, action }: DocumentContext, result: unknown) {
+  if (!uid.startsWith('api::') || contentType.kind !== 'collectionType') return null;
+  if (!DOCUMENT_ACTIONS.has(action) || typeof result !== 'object' || result === null) return null;
+  if ('entries' in result && Array.isArray(result.entries) && result.entries.length === 0) {
+    return null;
+  }
+  return 'documentId' in result && typeof result.documentId === 'string' ? result.documentId : null;
+}
+
+/** Adds the ID to a create or an update that selects fields: its result has only those. */
+function selectId({ params }: BeforeWriteEvent) {
+  if (params.select) params.select = [...new Set(['id', ...[params.select].flat()])];
+}
 
 const register = ({ strapi }: { strapi: Strapi }) => {
-  strapi.server.use(permitAuthMiddleware({ strapi }));
+  installGate(strapi);
 
-  // Real-time sync for UP role changes
-  strapi.db.lifecycles.subscribe<Role>({
-    models: ['plugin::users-permissions.role'],
+  const plugin = () => strapi.plugin('permit-strapi');
 
-    async afterCreate({ result }) {
-      await strapi.plugin('permit-strapi').service('roles').createOrUpdatePermitRole(result);
-    },
-
-    async afterUpdate({ result }) {
-      await strapi.plugin('permit-strapi').service('roles').createOrUpdatePermitRole(result);
-    },
-
-    async afterDelete({ result }) {
-      await strapi.plugin('permit-strapi').service('roles').deletePermitRole(result);
-    },
+  const syncRoles = () => afterCommit(strapi, 'Roles', () => plugin().service('roles').syncAll());
+  strapi.db.lifecycles.subscribe({
+    models: [ROLE_UID],
+    afterCreate: syncRoles,
+    afterUpdate: syncRoles,
+    afterDelete: syncRoles,
   });
 
-  // Real-time sync for UP user changes
-  strapi.db.lifecycles.subscribe<User>({
-    models: ['plugin::users-permissions.user'],
-
-    async afterCreate({ result }) {
-      await strapi.plugin('permit-strapi').service('users').syncUserToPermit(result);
-    },
-
-    async afterUpdate({ result }) {
-      await strapi.plugin('permit-strapi').service('users').syncUserToPermit(result);
-    },
-
-    async afterDelete({ result }) {
-      await strapi.plugin('permit-strapi').service('users').deletePermitUser(result);
-    },
+  const syncUser = ({ result }: { result: { id: number | string } }) =>
+    afterCommit(strapi, `User ${result.id}`, () => plugin().service('users').syncUser(result.id));
+  strapi.db.lifecycles.subscribe({
+    models: [USER_UID],
+    beforeCreate: selectId,
+    beforeUpdate: selectId,
+    afterCreate: syncUser,
+    afterUpdate: syncUser,
+    afterDelete: syncUser,
   });
 
-  // Strapi registers the same lifecycle hook for all models. Filter to API content below.
-  strapi.db.lifecycles.subscribe<Entity>({
-    async afterCreate(event) {
-      const { model, result } = event;
-      if (!model?.uid?.startsWith('api::') || !result?.documentId) return;
-
-      const { permit } = strapi;
-      if (!permit) return;
-
-      const configService = strapi.plugin('permit-strapi').service('config');
-      const excluded = await configService.getExcludedResources();
-      if (excluded.includes(model.uid)) return;
-
-      const rebacConfig = await configService.getRebacConfig();
-      if (!rebacConfig[model.uid]?.enabled) return;
-
-      await strapi
-        .plugin('permit-strapi')
-        .service('instances')
-        .createResourceInstance(model.uid, result.documentId);
-    },
-
-    async afterDelete(event) {
-      const { model, result } = event;
-      if (!model?.uid?.startsWith('api::') || !result?.documentId) return;
-
-      const { permit } = strapi;
-      if (!permit) return;
-
-      const configService = strapi.plugin('permit-strapi').service('config');
-      const excluded = await configService.getExcludedResources();
-      if (excluded.includes(model.uid)) return;
-
-      const rebacConfig = await configService.getRebacConfig();
-      if (!rebacConfig[model.uid]?.enabled) return;
-
-      await strapi
-        .plugin('permit-strapi')
-        .service('instances')
-        .deleteResourceInstance(model.uid, result.documentId);
-    },
+  // Publishing replaces database rows, so row hooks cannot tell when a document is gone.
+  strapi.documents.use(async (ctx, next) => {
+    const result = await next();
+    const documentId = writtenDocument(ctx, result);
+    if (documentId !== null) {
+      await afterCommit(strapi, `Document ${documentId} of ${ctx.uid}`, () =>
+        plugin().service('instances').syncInstance(ctx.uid, documentId),
+      );
+    }
+    return result;
   });
 };
 

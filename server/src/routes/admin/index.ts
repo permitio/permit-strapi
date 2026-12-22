@@ -1,123 +1,42 @@
+import { SETTINGS_ACTION } from '#server/permissions';
+
+/** Every admin route goes through here, so none can miss the permission. */
+const route = (method: 'GET' | 'POST' | 'DELETE', path: string, handler: string) => ({
+  method,
+  path,
+  handler,
+  config: {
+    policies: [
+      'admin::isAuthenticatedAdmin',
+      { name: 'admin::hasPermissions', config: { actions: [SETTINGS_ACTION] } },
+    ],
+  },
+});
+
 export default () => ({
   type: 'admin',
   routes: [
-    {
-      method: 'POST',
-      path: '/config',
-      handler: 'config.saveConfig',
-      config: {
-        policies: [],
-      },
-    },
-    {
-      method: 'GET',
-      path: '/config',
-      handler: 'config.getConfig',
-      config: {
-        policies: [],
-      },
-    },
-    {
-      method: 'GET',
-      path: '/excluded-resources',
-      handler: 'config.getExcludedResources',
-      config: { policies: [] },
-    },
-    {
-      method: 'POST',
-      path: '/excluded-resources',
-      handler: 'config.saveExcludedResources',
-      config: { policies: [] },
-    },
-    {
-      method: 'DELETE',
-      path: '/config',
-      handler: 'config.deleteConfig',
-      config: {
-        policies: [],
-      },
-    },
-    {
-      method: 'GET',
-      path: '/content-types',
-      handler: 'config.getContentTypes',
-      config: {
-        policies: [],
-      },
-    },
-    {
-      method: 'POST',
-      path: '/sync-users',
-      handler: 'config.syncAllUsers',
-      config: { policies: [] },
-    },
-    // ABAC Attribute Mapping Routes
-    {
-      method: 'GET',
-      path: '/user-attribute-mappings',
-      handler: 'config.getUserAttributeMappings',
-      config: { policies: [] },
-    },
-    {
-      method: 'POST',
-      path: '/user-attribute-mappings',
-      handler: 'config.saveUserAttributeMappings',
-      config: { policies: [] },
-    },
-    {
-      method: 'GET',
-      path: '/resource-attribute-mappings',
-      handler: 'config.getResourceAttributeMappings',
-      config: { policies: [] },
-    },
-    {
-      method: 'POST',
-      path: '/resource-attribute-mappings',
-      handler: 'config.saveResourceAttributeMappings',
-      config: { policies: [] },
-    },
-    {
-      method: 'GET',
-      path: '/content-type-fields/:uid',
-      handler: 'config.getContentTypeFields',
-      config: { policies: [] },
-    },
-    {
-      method: 'GET',
-      path: '/user-fields',
-      handler: 'config.getUserFields',
-      config: { policies: [] },
-    },
-    // ReBAC Routes
-    {
-      method: 'GET',
-      path: '/rebac-config',
-      handler: 'rebac.getRebacConfig',
-      config: { policies: [] },
-    },
-    {
-      method: 'POST',
-      path: '/rebac-config',
-      handler: 'rebac.saveRebacConfig',
-      config: { policies: [] },
-    },
-    {
-      method: 'POST',
-      path: '/sync-instances/:uid',
-      handler: 'rebac.syncInstances',
-      config: { policies: [] },
-    },
-    {
-      method: 'GET',
-      path: '/instance-roles/:uid',
-      handler: 'rebac.getInstanceRoles',
-      config: { policies: [] },
-    },
-    {
-      method: 'POST',
-      path: '/instance-roles/:uid',
-      handler: 'rebac.saveInstanceRoles',
-      config: { policies: [] },
-    },
+    route('GET', '/config', 'connection.getConfig'),
+    route('POST', '/config', 'connection.saveConfig'),
+    route('DELETE', '/config', 'connection.deleteConfig'),
+
+    route('GET', '/content-types', 'contentTypes.getContentTypes'),
+    route('GET', '/excluded-resources', 'contentTypes.getExcludedResources'),
+    route('POST', '/excluded-resources', 'contentTypes.saveExcludedResources'),
+
+    route('GET', '/content-type-fields/:uid', 'attributes.getContentTypeFields'),
+    route('GET', '/user-fields', 'attributes.getUserFields'),
+    route('GET', '/user-attribute-mappings', 'attributes.getUserAttributeMappings'),
+    route('POST', '/user-attribute-mappings', 'attributes.saveUserAttributeMappings'),
+    route('GET', '/resource-attribute-mappings', 'attributes.getResourceAttributeMappings'),
+    route('POST', '/resource-attribute-mappings', 'attributes.saveResourceAttributeMappings'),
+
+    route('GET', '/rebac-config', 'rebac.getRebacConfig'),
+    route('POST', '/rebac-config', 'rebac.saveRebacConfig'),
+    route('GET', '/instance-roles/:uid', 'rebac.getInstanceRoles'),
+    route('POST', '/instance-roles/:uid', 'rebac.saveInstanceRoles'),
+
+    route('POST', '/sync-users', 'sync.syncAllUsers'),
+    route('POST', '/sync-instances/:uid', 'sync.syncInstances'),
   ],
 });

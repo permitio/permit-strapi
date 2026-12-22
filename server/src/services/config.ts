@@ -1,270 +1,179 @@
-import { isPublicAttribute } from '#server/utils/attributes';
 import type { Strapi } from '#server/strapi';
-import { Permit } from 'permitio';
+import { isMappable } from '#server/utils/attributes';
+import { type Connection, parseConnection } from '#server/utils/connection';
 import { debugLog } from '#server/utils/logger';
 
-type AttributeType = 'string' | 'number' | 'bool' | 'json';
-const STORE_KEY = 'config';
+/** How long an instance can act on settings that another instance has changed. */
+const SNAPSHOT_TTL_MS = 5000;
 
-const RESOURCE_ACTIONS = {
-  find: { name: 'Find' },
-  findOne: { name: 'Find One' },
-  create: { name: 'Create' },
-  update: { name: 'Update' },
-  delete: { name: 'Delete' },
-};
+const KEYS = {
+  connection: 'config',
+  excluded: 'excludedResources',
+  userFields: 'userAttributeMappings',
+  resourceFields: 'resourceAttributeMappings',
+  rebac: 'rebacConfig',
+  instanceRoles: 'rebacInstanceRoles',
+} as const;
 
-/** Maps Strapi field types to their Permit.io equivalents. */
-const STRAPI_TO_PERMIT_TYPE: Record<string, AttributeType> = {
-  string: 'string',
-  text: 'string',
-  richtext: 'string',
-  email: 'string',
-  uid: 'string',
-  enumeration: 'string',
-  integer: 'number',
-  biginteger: 'number',
-  float: 'number',
-  decimal: 'number',
-  boolean: 'bool',
-  date: 'string',
-  datetime: 'string',
-  time: 'string',
-  json: 'json',
-  relation: 'number',
-};
+export interface RebacSettings {
+  enabled: boolean;
+  creatorRole: string;
+  /** Older settings always store a creator role, so the role is only assigned when this is set. */
+  assignCreatorRole?: boolean;
+}
 
-/** "api::article.article" → "article" */
-const extractResourceKey = (uid: string): string => uid.split('::')[1]?.split('.')[0] ?? uid;
+export interface InstanceRole {
+  key: string;
+  name: string;
+}
 
-const configService = ({ strapi }: { strapi: Strapi }) => ({
-  async getStore() {
-    return strapi.store({ type: 'plugin', name: 'permit-strapi' });
-  },
+/** Everything the plugin is configured with. Shared between callers, so it is read-only. */
+export interface Settings {
+  /** Null when the plugin is not connected to Permit. */
+  readonly connection: Readonly<Connection & { source: 'config' | 'store' }> | null;
+  /** UIDs of the content types that Permit does not protect. */
+  readonly excluded: readonly string[];
+  /** User fields sent to Permit as user attributes. */
+  readonly userFields: readonly string[];
+  /** Fields sent to Permit as resource attributes, by content type UID. */
+  readonly resourceFields: Readonly<Record<string, readonly string[]>>;
+  /** By content type UID. */
+  readonly rebac: Readonly<Record<string, Readonly<RebacSettings>>>;
+  /** By content type UID. */
+  readonly instanceRoles: Readonly<Record<string, readonly Readonly<InstanceRole>[]>>;
+}
 
-  async getConfig() {
-    const store = await this.getStore();
-    return store.get({ key: STORE_KEY }) as Promise<{
-      apiKey: string;
-      pdpUrl: string;
-    } | null>;
-  },
+function asList(value: unknown, key: string): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new TypeError(`The stored setting ${key} is not a list`);
+  return value;
+}
 
-  async saveConfig({ apiKey, pdpUrl }: { apiKey: string; pdpUrl: string }) {
-    const store = await this.getStore();
-    await store.set({ key: STORE_KEY, value: { apiKey, pdpUrl } });
-  },
+function asRecord<Value>(value: unknown, key: string): Record<string, Value> {
+  if (value == null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`The stored setting ${key} is not an object`);
+  }
+  return value as Record<string, Value>;
+}
 
-  async getExcludedResources(): Promise<string[]> {
-    const store = await this.getStore();
-    const excluded = (await store.get({ key: 'excludedResources' })) as string[] | null;
-    return excluded || [];
-  },
+function storedConnection(value: unknown): Settings['connection'] {
+  if (value == null) return null;
+  const connection = parseConnection(asRecord(value, KEYS.connection));
+  if (!connection) throw new Error('The stored Permit connection is empty');
+  return { ...connection, source: 'store' };
+}
 
-  async getUserAttributeMappings(): Promise<string[]> {
-    const store = await this.getStore();
-    const mappings = (await store.get({ key: 'userAttributeMappings' })) as string[] | null;
-    return (mappings ?? []).filter((field) =>
-      isPublicAttribute(strapi, 'plugin::users-permissions.user', field),
-    );
-  },
+const configService = ({ strapi }: { strapi: Strapi }) => {
+  const store = () => strapi.store({ type: 'plugin', name: 'permit-strapi' });
+  const read = (key: string) => store().get({ key });
 
-  async saveUserAttributeMappings(mappings: string[]) {
-    const store = await this.getStore();
-    await store.set({ key: 'userAttributeMappings', value: mappings });
-    debugLog(strapi, `[permit-strapi] Saved user attribute mappings: ${JSON.stringify(mappings)}`);
-  },
+  let snapshot: { settings: Promise<Settings>; expiresAt: number } | undefined;
 
-  async getResourceAttributeMappings(): Promise<Record<string, string[]>> {
-    const store = await this.getStore();
-    const mappings = (await store.get({ key: 'resourceAttributeMappings' })) as Record<
-      string,
-      string[]
-    > | null;
-    return Object.fromEntries(
-      Object.entries(mappings ?? {}).map(([uid, fields]) => [
-        uid,
-        fields.filter((field) => isPublicAttribute(strapi, uid, field)),
-      ]),
-    );
-  },
+  async function readConnection(): Promise<Settings['connection']> {
+    const plugin = strapi.plugin('permit-strapi');
+    const configured = parseConnection({
+      apiKey: plugin.config('apiKey'),
+      pdpUrl: plugin.config('pdpUrl'),
+    });
+    if (configured) return { ...configured, source: 'config' };
+    return storedConnection(await read(KEYS.connection));
+  }
 
-  async saveResourceAttributeMappings(mappings: Record<string, string[]>) {
-    const store = await this.getStore();
-    await store.set({ key: 'resourceAttributeMappings', value: mappings });
-    debugLog(
-      strapi,
-      `[permit-strapi] Saved resource attribute mappings: ${JSON.stringify(mappings)}`,
-    );
-  },
+  async function load(): Promise<Settings> {
+    const [connection, excluded, userFields, resourceFields, rebac, instanceRoles] =
+      await Promise.all([
+        readConnection(),
+        read(KEYS.excluded),
+        read(KEYS.userFields),
+        read(KEYS.resourceFields),
+        read(KEYS.rebac),
+        read(KEYS.instanceRoles),
+      ]);
+    const mappableFields = (uid: string, fields: unknown, key: string) =>
+      asList(fields, key).filter((field) => isMappable(strapi, uid, field));
+    return {
+      connection,
+      excluded: asList(excluded, KEYS.excluded),
+      userFields: mappableFields('plugin::users-permissions.user', userFields, KEYS.userFields),
+      resourceFields: Object.fromEntries(
+        Object.entries(asRecord(resourceFields, KEYS.resourceFields)).map(([uid, fields]) => [
+          uid,
+          mappableFields(uid, fields, KEYS.resourceFields),
+        ]),
+      ),
+      rebac: asRecord(rebac, KEYS.rebac),
+      instanceRoles: asRecord(instanceRoles, KEYS.instanceRoles),
+    };
+  }
 
-  /** ReBAC settings keyed by content type UID. */
-  async getRebacConfig(): Promise<Record<string, { enabled: boolean; creatorRole: string }>> {
-    const store = await this.getStore();
-    const config = (await store.get({ key: 'rebacConfig' })) as Record<
-      string,
-      { enabled: boolean; creatorRole: string }
-    > | null;
-    return config || {};
-  },
-
-  async saveRebacConfig(config: Record<string, { enabled: boolean; creatorRole: string }>) {
-    const store = await this.getStore();
-    await store.set({ key: 'rebacConfig', value: config });
-    debugLog(strapi, `[permit-strapi] Saved ReBAC config: ${JSON.stringify(config)}`);
-  },
-
-  /** Converts mapped Strapi CT fields into the Permit.io attribute schema format. */
-  buildAttributeSchema(
-    ctUid: string,
-    mappedFields: string[],
-  ): Record<string, { type: AttributeType; description: string }> {
-    const ct = strapi.contentTypes[ctUid];
-    if (!ct || !ct.attributes || mappedFields.length === 0) return {};
-
-    const schema: Record<string, { type: AttributeType; description: string }> = {};
-    for (const field of mappedFields) {
-      const attr = ct.attributes[field];
-      if (!attr) continue;
-      const permitType = STRAPI_TO_PERMIT_TYPE[attr.type];
-      if (!permitType) continue;
-      const schemaKey = attr.type === 'relation' ? `${field}Id` : field;
-      schema[schemaKey] = {
-        type: permitType,
-        description: `${schemaKey} (${attr.type})`,
-      };
-    }
-    return schema;
-  },
-
-  /** Upserts all non-excluded CTs as Permit.io resources. Safe to call on every bootstrap. */
-  async syncResourcesToPermit(excludedResources: string[]) {
-    const { permit } = strapi;
-    if (!permit) return;
-
-    const resourceAttrMappings = await this.getResourceAttributeMappings();
-
-    const contentTypes = Object.values(strapi.contentTypes)
-      .filter((ct) => ct.kind === 'collectionType' && ct.uid.startsWith('api::'))
-      .map((ct) => ({
-        uid: ct.uid,
-        displayName: ct.info?.displayName || ct.uid,
-        key: extractResourceKey(ct.uid),
-      }));
-
-    for (const ct of contentTypes) {
-      if (excludedResources.includes(ct.uid)) continue;
-
-      const mappedFields = resourceAttrMappings[ct.uid] || [];
-      const attributes = this.buildAttributeSchema(ct.uid, mappedFields);
-
-      try {
-        await permit.api.resources.get(ct.key);
-        await permit.api.resources.update(ct.key, {
-          name: ct.displayName,
-          actions: RESOURCE_ACTIONS,
-          attributes,
-        });
-        debugLog(strapi, `[permit-strapi] Updated resource: ${ct.key}`);
-      } catch {
-        try {
-          await permit.api.resources.create({
-            key: ct.key,
-            name: ct.displayName,
-            actions: RESOURCE_ACTIONS,
-            attributes,
-          });
-          debugLog(strapi, `[permit-strapi] Created resource: ${ct.key}`);
-        } catch {
-          strapi.log.error(
-            `[permit-strapi] Failed to sync resource ${ct.key}. Check Permit access.`,
-          );
-        }
-      }
-    }
-  },
-
-  async saveExcludedResources(excludedResources: string[]) {
-    const oldExcluded = await this.getExcludedResources();
-    const store = await this.getStore();
-    await store.set({ key: 'excludedResources', value: excludedResources });
-
-    const { permit } = strapi;
-    if (!permit) return;
-
-    const resourceAttrMappings = await this.getResourceAttributeMappings();
-
-    // Newly excluded — remove from Permit.io
-    const newlyExcluded = excludedResources.filter((uid) => !oldExcluded.includes(uid));
-    for (const uid of newlyExcluded) {
-      const key = extractResourceKey(uid);
-      try {
-        await permit.api.resources.delete(key);
-        debugLog(strapi, `[permit-strapi] Deleted resource: ${key}`);
-      } catch {
-        strapi.log.warn(`[permit-strapi] Could not delete resource ${key}. Check Permit access.`);
-      }
-    }
-
-    // Newly protected — create in Permit.io
-    const newlyProtected = oldExcluded.filter((uid) => !excludedResources.includes(uid));
-    for (const uid of newlyProtected) {
-      const ct = strapi.contentTypes[uid];
-      if (!ct) continue;
-      const key = extractResourceKey(uid);
-      const displayName = ct.info?.displayName || key;
-      const mappedFields = resourceAttrMappings[uid] || [];
-      const attributes = this.buildAttributeSchema(uid, mappedFields);
-
-      try {
-        await permit.api.resources.get(key);
-        await permit.api.resources.update(key, {
-          name: displayName,
-          actions: RESOURCE_ACTIONS,
-          attributes,
-        });
-        debugLog(strapi, `[permit-strapi] Updated resource: ${key}`);
-      } catch {
-        try {
-          await permit.api.resources.create({
-            key,
-            name: displayName,
-            actions: RESOURCE_ACTIONS,
-            attributes,
-          });
-          debugLog(strapi, `[permit-strapi] Created resource: ${key}`);
-        } catch {
-          strapi.log.error(
-            `[permit-strapi] Failed to create resource ${key}. Check Permit access.`,
-          );
-        }
-      }
-    }
-  },
-
-  /**
-   * Validates the API key against Permit.io, saves the config, reinitializes
-   * the shared Permit instance, and syncs all non-excluded resources.
-   */
-  async validateAndSave({ apiKey, pdpUrl }: { apiKey: string; pdpUrl: string }) {
-    const permit = new Permit({ token: apiKey, pdp: pdpUrl, throwOnError: true });
-
+  /** Drops the snapshot even after a failed write, which may still have reached the database. */
+  async function write(change: () => Promise<unknown>) {
     try {
-      await permit.api.apiKeys.getScope();
-    } catch {
-      strapi.log.error(`[permit-strapi] API key validation failed. Check Permit access.`);
-      throw new Error('Invalid API key. Please check your Permit.io credentials.');
+      await change();
+    } finally {
+      snapshot = undefined;
     }
+  }
 
-    await this.saveConfig({ apiKey, pdpUrl });
+  async function save(key: string, value: unknown) {
+    await write(() => store().set({ key, value }));
+    debugLog(strapi, `[permit-strapi] Saved ${key}`);
+  }
 
-    strapi.permit = permit;
+  return {
+    /**
+     * Returns the current settings. A change made on another Strapi instance shows up within
+     * five seconds, a change made on this one at once.
+     *
+     * @throws When the settings cannot be read. Callers that enforce access must then deny.
+     */
+    async getSettings(): Promise<Settings> {
+      if (snapshot && performance.now() < snapshot.expiresAt) return snapshot.settings;
+      const settings = load();
+      const current = { settings, expiresAt: Number.POSITIVE_INFINITY };
+      const startedAt = performance.now();
+      snapshot = current;
+      try {
+        return await settings;
+      } catch (error) {
+        if (snapshot === current) snapshot = undefined;
+        throw error;
+      } finally {
+        current.expiresAt = startedAt + SNAPSHOT_TTL_MS;
+      }
+    },
 
-    const excludedResources = await this.getExcludedResources();
-    await this.syncResourcesToPermit(excludedResources);
+    async saveConnection({ apiKey, pdpUrl }: Connection) {
+      await save(KEYS.connection, { apiKey, pdpUrl });
+    },
 
-    return { success: true };
-  },
-});
+    async deleteConnection() {
+      await write(() => store().delete({ key: KEYS.connection }));
+    },
+
+    async saveExcluded(uids: string[]) {
+      await save(KEYS.excluded, uids);
+    },
+
+    async saveUserFields(fields: string[]) {
+      await save(KEYS.userFields, fields);
+    },
+
+    async saveResourceFields(fields: Record<string, string[]>) {
+      await save(KEYS.resourceFields, fields);
+    },
+
+    async saveRebac(rebac: Record<string, RebacSettings>) {
+      await save(KEYS.rebac, rebac);
+    },
+
+    /** Reads the stored roles again, so the roles another instance has just saved are kept. */
+    async saveInstanceRoles(uid: string, roles: InstanceRole[]) {
+      const stored = asRecord(await read(KEYS.instanceRoles), KEYS.instanceRoles);
+      await save(KEYS.instanceRoles, { ...stored, [uid]: roles });
+    },
+  };
+};
 
 export default configService;

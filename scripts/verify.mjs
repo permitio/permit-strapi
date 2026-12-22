@@ -28,7 +28,7 @@ try {
 
   for (const target of ['admin', 'server']) {
     const name = `${packageName}/strapi-${target}`;
-    const methods = target === 'admin' ? ['register', 'registerTrads'] : ['register', 'bootstrap'];
+    const methods = target === 'admin' ? ['register'] : ['register', 'bootstrap'];
     const checks = methods.map((method) => `plugin.${method}.bind(plugin);`).join('\n');
     const esm = `import plugin from "${name}";\n${checks}`;
     const cjs = `const plugin = require("${name}");\n${checks}`;

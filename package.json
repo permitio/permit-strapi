@@ -1,6 +1,6 @@
 {
   "name": "@permitio/permit-strapi",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Fine-grained authorization for Strapi using Permit.io",
   "keywords": [
     "abac",
@@ -57,11 +57,12 @@
     "build": "tsdown",
     "watch": "tsdown --watch",
     "verify": "node scripts/verify.mjs",
-    "lint": "oxlint --deny-warnings admin server scripts tsdown.config.ts vitest.config.ts",
-    "format": "oxfmt --write admin server scripts *.json *.ts pnpm-workspace.yaml .oxfmtrc.json .oxlintrc.json",
+    "e2e": "node e2e/run.mjs",
+    "lint": "oxlint --deny-warnings admin server scripts e2e tsdown.config.ts vitest.config.ts",
+    "format": "oxfmt --write admin server scripts e2e *.json *.ts pnpm-workspace.yaml .oxfmtrc.json .oxlintrc.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
-    "format:check": "oxfmt --check admin server scripts *.json *.ts pnpm-workspace.yaml .oxfmtrc.json .oxlintrc.json"
+    "format:check": "oxfmt --check admin server scripts e2e *.json *.ts pnpm-workspace.yaml .oxfmtrc.json .oxlintrc.json"
   },
   "dependencies": {
     "permitio": "3.1.0"
@@ -70,10 +71,13 @@
     "@j178/prek": "0.6.1",
     "@strapi/design-system": "2.6.0",
     "@strapi/icons": "2.6.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "24.19.5",
     "@types/react": "18.3.33",
     "@types/react-dom": "18.3.7",
     "@vitest/coverage-v8": "5.1.2",
+    "jsdom": "31.3.0",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "react": "18.3.1",
@@ -88,9 +92,10 @@
     "@strapi/design-system": "^2.6.0",
     "@strapi/icons": "^2.6.0",
     "@strapi/strapi": "^5.67.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "styled-components": "^6.7.0"
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0",
+    "react-router-dom": "^6.30.3",
+    "styled-components": "^6.0.0"
   },
   "engines": {
     "node": ">=22.18.0"
@@ -99,7 +104,7 @@
   "strapi": {
     "kind": "plugin",
     "name": "permit-strapi",
-    "displayName": "Permit Strapi",
+    "displayName": "Permit.io",
     "description": "Fine-grained authorization for Strapi using Permit.io"
   }
 }

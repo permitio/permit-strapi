@@ -1,31 +1,24 @@
+import { SETTINGS_PERMISSION } from '#server/permissions';
 import type { Strapi } from '#server/strapi';
-import { Permit } from 'permitio';
-import { debugLog } from '#server/utils/logger';
+import { syncSchema } from '#server/sync-schema';
+import { describeError } from '#server/utils/errors';
+
+async function syncAtStartup(strapi: Strapi) {
+  const plugin = strapi.plugin('permit-strapi');
+  if (!(await syncSchema(strapi))) return;
+  try {
+    await plugin.service('resources').reportRenamedKeys();
+  } catch (error) {
+    strapi.log.error(`[permit-strapi] Could not check resource keys: ${describeError(error)}`);
+  }
+  await plugin.service('pendingUsers').retry();
+}
 
 const bootstrap = async ({ strapi }: { strapi: Strapi }) => {
-  const config = await strapi.plugin('permit-strapi').service('config').getConfig();
-
-  if (!config?.apiKey) {
-    debugLog(strapi, '[permit-strapi] No config found, skipping initialization');
-    return;
-  }
-
-  strapi.permit = new Permit({
-    token: config.apiKey,
-    throwOnError: true,
-    pdp: config.pdpUrl,
-  });
-
-  debugLog(strapi, '[permit-strapi] Permit.io client initialized');
-
-  const excludedResources = await strapi
-    .plugin('permit-strapi')
-    .service('config')
-    .getExcludedResources();
-
-  await strapi.plugin('permit-strapi').service('config').syncResourcesToPermit(excludedResources);
-
-  await strapi.plugin('permit-strapi').service('roles').syncRolesToPermit();
+  await strapi.service('admin::permission').actionProvider.registerMany([SETTINGS_PERMISSION]);
+  strapi.plugin('permit-strapi').service('pendingUsers').startTimer();
+  // Not awaited: Strapi has to start when Permit is slow or down.
+  void syncAtStartup(strapi);
 };
 
 export default bootstrap;
