@@ -1,15 +1,11 @@
-import service from '#server/services/service';
+import client from '#server/services/client';
 import config from '#server/services/config';
+import instances from '#server/services/instances';
+import pendingUsers from '#server/services/pending-users';
+import resources from '#server/services/resources';
 import roles from '#server/services/roles';
 import users from '#server/services/users';
-import instances from '#server/services/instances';
 
-const services = {
-  service,
-  config,
-  roles,
-  users,
-  instances,
-};
+const services = { client, config, instances, pendingUsers, resources, roles, users };
 
 export default services;

@@ -6,6 +6,7 @@ const Icon = styled.img`
   height: 24px;
   border-radius: 2px;
 `;
-const PluginIcon = () => <Icon src={logo} alt="Permit.io" />;
+/** Decorative: the menu link next to it has the name. */
+const PluginIcon = () => <Icon src={logo} alt="" />;
 
 export { PluginIcon };

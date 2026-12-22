@@ -1,20 +1,16 @@
 import { PLUGIN_ID } from '#admin/pluginId';
-import { Initializer } from '#admin/components/Initializer';
 import { PluginIcon } from '#admin/components/PluginIcon';
+import { SETTINGS_PERMISSIONS } from '#admin/permissions';
 
 interface AdminApp {
   addMenuLink(options: {
     to: string;
     icon: typeof PluginIcon;
     intlLabel: { id: string; defaultMessage: string };
-    Component(): Promise<React.ComponentType>;
+    permissions: typeof SETTINGS_PERMISSIONS;
+    Component(): Promise<{ default: React.ComponentType }>;
   }): void;
-  registerPlugin(options: {
-    id: string;
-    initializer: typeof Initializer;
-    isReady: boolean;
-    name: string;
-  }): void;
+  registerPlugin(options: { id: string; name: string }): void;
 }
 
 export default {
@@ -24,24 +20,12 @@ export default {
       icon: PluginIcon,
       intlLabel: {
         id: `${PLUGIN_ID}.plugin.name`,
-        defaultMessage: PLUGIN_ID,
+        defaultMessage: 'Permit.io',
       },
-      Component: async () => {
-        const { App } = await import('#admin/pages/App');
-
-        return App;
-      },
+      permissions: SETTINGS_PERMISSIONS,
+      Component: () => import('#admin/pages/App').then(({ App }) => ({ default: App })),
     });
 
-    app.registerPlugin({
-      id: PLUGIN_ID,
-      initializer: Initializer,
-      isReady: false,
-      name: PLUGIN_ID,
-    });
-  },
-
-  async registerTrads({ locales }: { locales: string[] }) {
-    return locales.map((locale) => ({ data: {}, locale }));
+    app.registerPlugin({ id: PLUGIN_ID, name: PLUGIN_ID });
   },
 };
