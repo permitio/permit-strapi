@@ -74,7 +74,9 @@ describe('getClient', () => {
 });
 
 const endless: RequestListener = (request, response) => {
-  if (!response.destroyed) response.write(' '.repeat(1_000_000), () => endless(request, response));
+  if (response.destroyed) return;
+  // Without the pause, the failing writes after a hang-up would keep Node from noticing it.
+  response.write(' '.repeat(1_000_000), () => setImmediate(endless, request, response));
 };
 
 describe('the answer of the PDP', () => {
