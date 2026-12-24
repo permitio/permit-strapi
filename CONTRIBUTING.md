@@ -35,8 +35,9 @@ pnpm audit --audit-level=low
 ```
 
 Use `pnpm format` to apply formatting. Keep tests independent of private credentials and external
-services. Workflow tests use fake webhooks. Run `node .github/scripts/slack-previews.ts` to
-render sample messages locally. Generated previews stay out of git.
+services. The [`slack-notify`](https://github.com/permitio/actions/tree/main/slack-notify) action
+posts the Slack messages of `ci.yml`, `npm-publish.yml` and `security.yml`. Its README lists the
+options of their `config`. With `dry-run: true` it posts nothing.
 
 Create a feature branch and open a pull request against `main`. Describe the user-visible change
 and how you tested it. Include the updated `pnpm-lock.yaml` with any dependency changes.

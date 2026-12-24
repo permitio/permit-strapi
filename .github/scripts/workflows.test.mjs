@@ -13,6 +13,7 @@ const ci = workflow('ci');
 const publish = workflow('npm-publish');
 const verify = workflow('verify-npm');
 const validation = workflow('validate');
+const security = workflow('security');
 
 function run(script, env = {}) {
   const result = spawnSync('bash', ['--noprofile', '--norc', '-euo', 'pipefail', '-c', script], {
@@ -54,7 +55,7 @@ test('CI runs on all PRs and main and requires every PR job', () => {
 });
 
 test('every remote action is pinned and checkouts discard credentials', () => {
-  for (const { jobs } of [ci, publish, verify, validation]) {
+  for (const { jobs } of [ci, publish, verify, validation, security]) {
     for (const job of Object.values(jobs)) {
       if (!job.steps) continue;
       assert.equal(job['runs-on'], 'ubuntu-24.04');
@@ -221,4 +222,57 @@ test('the secret gate rejects missing commits, scan errors and redacted findings
   assert.equal(check({ commit: '' }), 2);
   assert.equal(check({ log: '0 commits scanned' }), 2);
   assert.equal(check({ log: '1 commit scanned, stderr is not empty' }), 2);
+});
+
+test('each Slack job posts with the shared action, whatever came before', () => {
+  for (const [{ jobs }, id, message, channel] of [
+    [ci, 'alert', 'checks', 'RND'],
+    [publish, 'notify', 'release', 'RND'],
+    [security, 'notify', 'security-scan', 'SECURITY_ALERTS'],
+  ]) {
+    const { steps, needs, if: condition, 'continue-on-error': optional } = jobs[id];
+    const post = steps.find((step) => step.id === 'post');
+    const last = steps.at(-1);
+    const webhook = `\${{ secrets.PERMITIO_${channel}_SLACK_WEBHOOK_URL }}`;
+    assert.match(condition, /always\(\)/u);
+    assert.match(post.uses, /^permitio\/actions\/slack-notify@/u);
+    assert.equal(optional ?? post['continue-on-error'] ?? post.with['dry-run'], undefined);
+    assert.equal(post.with['webhook-url'], webhook);
+    assert.equal(post.with.message, message);
+    assert.equal(post.with.needs, '${{ toJSON(needs) }}');
+    // The action refuses an unknown name only when the workflow runs.
+    const { parts, jobs: reported = parts ?? [] } = JSON.parse(post.with.config);
+    const named = new Set(reported.flatMap(({ job }) => job ?? []));
+    assert.deepEqual([...named], message === 'checks' ? [] : needs);
+    for (const { step } of reported) assert.ok(!step || steps.some((other) => other.id === step));
+    for (const [, need, name] of post.with.config.matchAll(/\{needs\.(\w+)\.outputs\.(\w+)\}/gu)) {
+      assert.ok(name in jobs[need].outputs, name);
+    }
+    assert.match(last.if, /always\(\) && steps\.post\.outputs\.outcome == ''/u);
+    assert.equal(last.env.WEBHOOK, webhook);
+    // Nothing escapes the text, so it holds no branch, tag or other text from outside.
+    assert.doesNotMatch(last.env.TEXT, /github\.(?!repository \}\})/u);
+    for (const status of [0, 22]) {
+      const curl = 'curl() { echo "$*" >&2; cat >&2; return "$STATUS"; }';
+      const env = { TEXT: 'A "scan" failed.', RUN: 'https://run', WEBHOOK: 'planted' };
+      const sent = run(`${curl}\n${last.run}`, { ...env, STATUS: String(status) });
+      assert.equal(sent.status, status);
+      assert.doesNotMatch(sent.stderr, /planted/u);
+      const payload = JSON.parse(sent.stderr.slice(sent.stderr.indexOf('\n')));
+      assert.deepEqual(payload, { text: 'A "scan" failed. <https://run|View the run>' });
+    }
+  }
+});
+
+test('the weekly message reads the reports that the audit job saves', () => {
+  const { audit, notify } = security.jobs;
+  const upload = audit.steps.at(-1).with;
+  const download = notify.steps.find((step) => step.id === 'download');
+  assert.equal(download['continue-on-error'], true);
+  assert.deepEqual(download.with, { name: upload.name, path: '${{ runner.temp }}/audit' });
+  const { parts } = JSON.parse(notify.steps.find((step) => step.id === 'post').with.config);
+  assert.deepEqual(
+    parts.flatMap(({ file }) => file ?? []),
+    upload.path.trim().replaceAll('${{ runner.temp }}', '{env.RUNNER_TEMP}/audit').split('\n'),
+  );
 });

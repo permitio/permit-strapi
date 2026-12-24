@@ -63,7 +63,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run all prek hooks
         run: pnpm exec prek run --all-files --show-diff-on-failure
-      - name: Test the workflows and notification scripts
+      - name: Test the workflows and their scripts
         run: node --test .github/scripts/*.test.mjs .github/scripts/*.test.ts
       - name: Require a nonempty test run without skipped cases
         run: |

@@ -152,4 +152,3 @@ credentials*
 *.tsbuildinfo
 *.tgz
 .pnpm-store/
-slack-previews/
