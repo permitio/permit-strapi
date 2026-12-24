@@ -11,8 +11,7 @@
 - After a change to authorization or synchronization, also run `pnpm e2e`, and check that `README.md`
   still says what the plugin does. npm and the Strapi Marketplace show it, so use absolute links.
 - After workflow edits, run `node --test .github/scripts/*.test.mjs .github/scripts/*.test.ts`.
-  Keep notification tests offline and generated previews untracked. Pin actions by full SHA
-  and disable persisted checkout credentials.
+  Keep these tests offline. Pin actions by full SHA and disable persisted checkout credentials.
 - Keep API keys, JWTs, webhooks and other credentials out of code, logs and test fixtures.
   Never use production data for development. [Report security issues privately](SECURITY.md).
 - Keep version changes and publishing separate from routine development. See
