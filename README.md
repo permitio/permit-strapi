@@ -1,5 +1,11 @@
 # Permit.io for Strapi
 
+> [!IMPORTANT]
+> **This repository has moved to [permitio/integrations](https://github.com/permitio/integrations/tree/main/permit-strapi).** It is archived and gets no
+> more updates. The package is still called `@permitio/permit-strapi`, and new versions are released from the
+> `permit-strapi` folder there. Open issues and pull requests in
+> [permitio/integrations](https://github.com/permitio/integrations).
+
 Decide in [Permit.io](https://www.permit.io) what the signed-in users of your Strapi 5 API can do
 with your content: by role (RBAC), by attributes of the user and the entry (ABAC), or by a role on a
 single entry (ReBAC).
